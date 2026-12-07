@@ -991,6 +991,46 @@ class BifrostServiceTest extends SapphireTest
         $this->assertEquals(0, $this->mock->count());
     }
 
+    public function testRemoveAllDocumentsCountsOnlyDocumentsTheRequestRemoved(): void
+    {
+        $headers = [
+            'Content-Type' => 'application/json;charset=utf-8',
+        ];
+        // The listing still returns doc1 and doc2, which an earlier request deleted. The service has not yet made
+        // that deletion visible to listings.
+        $listBody = json_encode([
+            'meta' => [
+                'page' => [
+                    'current' => 1,
+                    'total_pages' => 1,
+                    'total_results' => 4,
+                    'size' => 4,
+                ],
+            ],
+            'results' => [
+                ['id' => 'doc1', 'record_id' => '1'],
+                ['id' => 'doc2', 'record_id' => '2'],
+                ['id' => 'doc3', 'record_id' => '3'],
+                ['id' => 'doc4', 'record_id' => '4'],
+            ],
+        ]);
+        // Bifröst reports deleted true for all four. Only doc3 and doc4 were removed by this request.
+        $deleteBody = json_encode([
+            ['id' => 'doc1', 'deleted' => true, 'result' => 'not_found'],
+            ['id' => 'doc2', 'deleted' => true, 'result' => 'not_found'],
+            ['id' => 'doc3', 'deleted' => true, 'result' => 'deleted'],
+            ['id' => 'doc4', 'deleted' => true, 'result' => 'deleted'],
+        ]);
+
+        $this->mock->append(new Response(200, $headers, $listBody));
+        $this->mock->append(new Response(200, $headers, $deleteBody));
+
+        $numRemoved = $this->searchService->clearIndexDocuments('content', 5);
+
+        $this->assertSame(2, $numRemoved);
+        $this->assertEquals(0, $this->mock->count());
+    }
+
     public function testAddDocumentsRecordsFailureWithStackTraceOnException(): void
     {
         $documents = [

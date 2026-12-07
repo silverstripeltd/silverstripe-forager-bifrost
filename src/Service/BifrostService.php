@@ -418,12 +418,15 @@ class BifrostService implements IndexingInterface
         $deleteResponse = $client->documentsDelete($indexName, $idsToRemove);
         $deletedDocs = json_decode((string) $deleteResponse->getBody());
 
-        // Keep an accurate running count of the number of documents deleted.
+        // Count the documents this request removed. A listing can return documents that a recent request already
+        // deleted, until the service makes the deletion visible. Deleting those again reports "deleted" true with a
+        // result of "not_found", so they are not counted. A response without "result" comes from a Bifröst version
+        // that does not report it, and "deleted" is used instead.
         foreach ($deletedDocs as $doc) {
-            $deleted = $doc->deleted ?? false;
+            $removed = isset($doc->result) ? $doc->result === 'deleted' : (bool) ($doc->deleted ?? false);
 
             // phpcs:ignore SlevomatCodingStandard.ControlStructures.EarlyExit.EarlyExitNotUsed
-            if ($deleted) {
+            if ($removed) {
                 $numDeleted += 1;
             }
         }
