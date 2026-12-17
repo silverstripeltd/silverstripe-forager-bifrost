@@ -540,11 +540,17 @@ class BifrostService implements IndexingInterface
     }
 
     /**
+     * Posts the configured schema of each index to Bifröst. Every index is posted before a failure is reported,
+     * so one rejected index does not stop the others from being configured.
+     *
+     * @return array<string, array<string, string>> the schema of each index that Bifröst acknowledged
      * @throws IndexConfigurationException
+     * @throws IndexingServiceException when Bifröst does not acknowledge the schema of one or more indexes
      */
     public function configure(): array
     {
         $schemas = [];
+        $failures = [];
 
         foreach (array_keys($this->getConfiguration()->getIndexConfigurations()) as $indexSuffix) {
             $this->validateIndexConfiguration($indexSuffix);
@@ -559,11 +565,28 @@ class BifrostService implements IndexingInterface
             $response = $this->getClient()->schemaPost($indexName, $definedSchema);
             $body = json_decode((string) $response->getBody());
 
-            if (!($body->acknowledged ?? false)) {
+            // search-client-php does not throw on error responses. Bifröst rejects a schema that leaves out a
+            // field the index already holds (HTTP 422), and names the missing fields in the response body.
+            if ($response->getStatusCode() >= 400 || !($body->acknowledged ?? false)) {
+                $failures[] = sprintf(
+                    'Index "%s": HTTP %d: %s',
+                    $indexSuffix,
+                    $response->getStatusCode(),
+                    trim((string) $response->getBody())
+                );
+
                 continue;
             }
 
             $schemas[$indexSuffix] = $definedSchema;
+        }
+
+        if ($failures) {
+            throw new IndexingServiceException(sprintf(
+                'Bifröst did not accept the schema of %d index(es). %s',
+                count($failures),
+                implode(' ', $failures)
+            ));
         }
 
         return $schemas;
