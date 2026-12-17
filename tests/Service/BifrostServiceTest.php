@@ -15,6 +15,7 @@ use RuntimeException;
 use SilverStripe\Core\Injector\Injector;
 use SilverStripe\Dev\SapphireTest;
 use SilverStripe\Forager\DataObject\DataObjectDocument;
+use SilverStripe\Forager\Exception\IndexingServiceException;
 use SilverStripe\Forager\Extensions\SearchServiceExtension;
 use SilverStripe\Forager\Models\IndexingFailure;
 use SilverStripe\Forager\Service\DocumentBuilder;
@@ -307,6 +308,36 @@ class BifrostServiceTest extends SapphireTest
         // And make sure nothing is left in our Response Stack. This would indicate that every Request we expect to make
         // has been made
         $this->assertEquals(0, $this->mock->count());
+    }
+
+    public function testConfigureThrowsWhenSchemaIsRejected(): void
+    {
+        IndexConfiguration::singleton()->setIndexPrefix('dev-test');
+
+        $body = [
+            'detail' => 'The schema must include every field already in the engine. Missing fields: summary.',
+        ];
+
+        $this->mock->append(new Response(422, ['Content-Type' => 'application/json'], json_encode($body)));
+
+        $this->expectException(IndexingServiceException::class);
+        $this->expectExceptionMessageMatches('/Index "content": HTTP 422: .*Missing fields: summary\./');
+
+        $this->searchService->configure();
+    }
+
+    public function testConfigureThrowsWhenSchemaIsNotAcknowledged(): void
+    {
+        IndexConfiguration::singleton()->setIndexPrefix('dev-test');
+
+        $this->mock->append(
+            new Response(200, ['Content-Type' => 'application/json'], json_encode(['acknowledged' => false]))
+        );
+
+        $this->expectException(IndexingServiceException::class);
+        $this->expectExceptionMessage('Index "content": HTTP 200');
+
+        $this->searchService->configure();
     }
 
     public function testGetDocumentTotal(): void
